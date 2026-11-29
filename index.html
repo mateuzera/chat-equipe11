@@ -166,21 +166,18 @@
       if (!usuario) return;
 
       clearTimeout(timerReconexao);
+      document.getElementById("erro-login").textContent = "";
       ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${usuario}`);
 
       ws.onopen = () => {
         const eraReconexao = conectadoComSucesso;
         conectadoComSucesso = true;
         
-        document.getElementById("login").style.display = "none";
-        document.getElementById("chat").style.display = "block";
         document.getElementById("status").textContent = `Usuario ${usuario} na porta ${porta}`;
         
         definirEstadoEnvio(true);
         
-        if (!eraReconexao) {
-          document.getElementById("mensagens").innerHTML = "";
-        } else {
+        if (eraReconexao) {
           adicionarAviso("Reconectado ao servidor.");
         }
 
@@ -191,6 +188,8 @@
         const dados = pacote.dados;
 
         if (pacote.evento === "historico") {
+          document.getElementById("login").style.display = "none";
+          document.getElementById("chat").style.display = "block";
           document.getElementById("mensagens").innerHTML = ""; //sem isso tava dando um problema de duplicar
           dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
         } 
@@ -225,8 +224,8 @@
         if (conectadoComSucesso) {
           document.getElementById("status").textContent = "Conexão perdida. Reconectando em 3s...";
           timerReconexao = setTimeout(conectar, 3000);
-        } else {
-          document.getElementById("status").textContent = "Desconectado do servidor.";
+        } else if (!document.getElementById("erro-login").textContent) {
+          document.getElementById("erro-login").textContent = `Não foi possível conectar na porta ${porta}. Verifique se a instância está rodando.`;
         }
       };
     }
