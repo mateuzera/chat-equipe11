@@ -129,6 +129,8 @@
   <script>
     let ws;
     const onlineSet = new Set();
+    let conectadoComSucesso = false;
+    let timerReconexao = null;
 
     function adicionarMensagem(usuario, instancia, texto) {
       const box = document.getElementById("mensagens");
@@ -163,13 +165,25 @@
       const porta = document.getElementById("porta").value;
       if (!usuario) return;
 
+      clearTimeout(timerReconexao);
       ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${usuario}`);
 
       ws.onopen = () => {
+        const eraReconexao = conectadoComSucesso;
+        conectadoComSucesso = true;
+        
         document.getElementById("login").style.display = "none";
         document.getElementById("chat").style.display = "block";
         document.getElementById("status").textContent = `Usuario ${usuario} na porta ${porta}`;
-        document.getElementById("mensagens").innerHTML = "";
+        
+        definirEstadoEnvio(true);
+        
+        if (!eraReconexao) {
+          document.getElementById("mensagens").innerHTML = "";
+        } else {
+          adicionarAviso("Reconectado ao servidor.");
+        }
+
       };
 
       ws.onmessage = (event) => {
@@ -177,6 +191,7 @@
         const dados = pacote.dados;
 
         if (pacote.evento === "historico") {
+          document.getElementById("mensagens").innerHTML = ""; //sem isso tava dando um problema de duplicar
           dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
         } 
         else if (pacote.evento === "lista_usuarios") {
@@ -198,13 +213,21 @@
           atualizarOnline();
         } 
         else if (pacote.evento === "erro") {
+          conectadoComSucesso = false;
           document.getElementById("erro-login").textContent = dados.mensagem;
           adicionarAviso(dados.mensagem, "erro");
         }
       };
 
       ws.onclose = () => {
-        document.getElementById("status").textContent = "Desconectado do servidor.";
+        definirEstadoEnvio(false);
+
+        if (conectadoComSucesso) {
+          document.getElementById("status").textContent = "Conexão perdida. Reconectando em 3s...";
+          timerReconexao = setTimeout(conectar, 3000);
+        } else {
+          document.getElementById("status").textContent = "Desconectado do servidor.";
+        }
       };
     }
 
@@ -219,6 +242,11 @@
     function atualizarOnline() {
       const lista = Array.from(onlineSet).sort().join(", ");
       document.getElementById("online").textContent = `Online (${onlineSet.size}): ${lista}`;
+    }
+
+    function definirEstadoEnvio(ativo) {
+      document.getElementById("texto").disabled = !ativo;
+      document.querySelector("form button").disabled = !ativo;
     }
 
   </script>
