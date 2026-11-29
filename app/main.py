@@ -8,6 +8,7 @@ from typing import Dict, List
 
 import redis.asyncio as redis
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from app.schemas import ChatMessage, ClientPayload, ServerEvent, USERNAME_REGEX
@@ -223,3 +224,8 @@ async def websocket_endpoint(
             },
         )
         await redis_client.publish(PUBSUB_CHANNEL, evento_saiu.model_dump_json())
+
+
+@app.get("/")
+async def get_interface():
+    return FileResponse("index.html")

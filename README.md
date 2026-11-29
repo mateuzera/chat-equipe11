@@ -1,3 +1,5 @@
+<--EU NÃO ATUALIZEI INTEIRO. AS PARTES FINAIS TÃO INCONGRUENTES. EU SÓ ATUALIZEI PRA FICAR FUNCIONAL-->
+
 # Chat Distribuído - Equipe 11
 
 Projeto da disciplina de Sistemas Distribuídos e Redes de Computadores.
@@ -104,19 +106,10 @@ curl http://localhost:8002/health
 ```
 *A resposta esperada é: `{"status": "online", "redis_conectado": true}`.*
 
-### 5. Testando o Chat na Prática (Clientes de Terminal)
-Abra dois terminais lado a lado no VS Code (com o `venv` ativado) para simular usuários reais:
+### 5. Testando o Chat na Prática (Interface Web)
+Com o Redis e as duas instâncias rodando, abra janelas no seu navegador para simular usuários em servidores diferentes.
 
-**Terminal 1 (Instância A):**
-```bash
-python client_cli.py 8001 Mateus
-```
-**Terminal 2 (Instância B):**
-```bash
-python client_cli.py 8002 Igor
-```
-- **Comunicação:** Digite uma mensagem em um terminal e dê Enter; ela aparecerá instantaneamente no outro.
-- **Histórico Automático:** Abra um Terminal 3, rode `python client_cli.py 8002 Izadora` e veja as mensagens anteriores carregando na entrada.
+Acesse `http://localhost:8001/` ou `http://localhost:8002/`, escolha seu nome de úsuario e a instância para testar.
 
 ### 6. Teste Automatizado (Pub/Sub do Redis)
 Com as duas instâncias rodando nas janelas pretas, em um terminal extra no VS Code, rode o nosso script de teste:
