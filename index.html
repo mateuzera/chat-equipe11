@@ -118,6 +118,7 @@
 
   <div id="chat">
     <span id="status"></span>
+    <span id="online" class="sistema" style="display: block;"></span>
     <div id="mensagens"></div>
     <form onsubmit="enviar(event)">
       <input id="texto" placeholder="Digite sua mensagem..." autocomplete="off" />
@@ -127,6 +128,7 @@
 
   <script>
     let ws;
+    const onlineSet = new Set();
 
     function adicionarMensagem(usuario, instancia, texto) {
       const box = document.getElementById("mensagens");
@@ -177,14 +179,23 @@
         if (pacote.evento === "historico") {
           dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
         } 
+        else if (pacote.evento === "lista_usuarios") {
+          onlineSet.clear();
+          dados.forEach(u => onlineSet.add(u));
+          atualizarOnline();
+        }
         else if (pacote.evento === "nova_mensagem") {
           adicionarMensagem(dados.usuario, dados.instancia_origem, dados.texto);
         } 
         else if (pacote.evento === "usuario_entrou") {
           adicionarAviso(`${dados.usuario} entrou (${dados.instancia})`);
+          onlineSet.add(`${dados.usuario} (${dados.instancia})`); 
+          atualizarOnline();
         } 
         else if (pacote.evento === "usuario_saiu") {
           adicionarAviso(`${dados.usuario} saiu (${dados.instancia})`);
+          onlineSet.delete(`${dados.usuario} (${dados.instancia})`);
+          atualizarOnline();
         } 
         else if (pacote.evento === "erro") {
           document.getElementById("erro-login").textContent = dados.mensagem;
@@ -204,6 +215,12 @@
       ws.send(JSON.stringify({ evento: "enviar_mensagem", texto: input.value }));
       input.value = "";
     }
+
+    function atualizarOnline() {
+      const lista = Array.from(onlineSet).sort().join(", ");
+      document.getElementById("online").textContent = `Online (${onlineSet.size}): ${lista}`;
+    }
+
   </script>
 </body>
 </html>

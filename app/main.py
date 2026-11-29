@@ -16,6 +16,7 @@ from app.schemas import ChatMessage, ClientPayload, ServerEvent, USERNAME_REGEX
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 PUBSUB_CHANNEL = "chat:global"
 HISTORY_KEY = "chat:historico"
+ONLINE_KEY = "chat:online" 
 MAX_HISTORY_SIZE = 50
 INSTANCE_ID = os.getenv("INSTANCE_ID", "Instancia-A")
 
@@ -150,6 +151,8 @@ async def websocket_endpoint(
 
     # 2. Aceita a conexão WebSocket
     await manager.connect(websocket, usuario_limpo)
+    identificador_online = f"{usuario_limpo} ({INSTANCE_ID})"
+    await redis_client.sadd(ONLINE_KEY, identificador_online)
     log_evento(
         "USUARIO_ENTROU",
         usuario=usuario_limpo,
@@ -161,6 +164,11 @@ async def websocket_endpoint(
     evento_hist = ServerEvent(evento="historico", dados=historico)
     await websocket.send_text(evento_hist.model_dump_json())
     log_evento("HISTORICO_ENVIADO", usuario=usuario_limpo, quantidade=len(historico))
+
+    # 3.1 Envia lista atual de usuários presentes
+    usuarios_online = sorted(await redis_client.smembers(ONLINE_KEY))
+    evento_lista = ServerEvent(evento="lista_usuarios", dados=usuarios_online)
+    await websocket.send_text(evento_lista.model_dump_json())
 
     # 4. Publica entrada do usuário no canal Pub/Sub para todas as instâncias
     evento_entrou = ServerEvent(
@@ -210,6 +218,7 @@ async def websocket_endpoint(
 
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+        await redis_client.srem(ONLINE_KEY, f"{usuario_limpo} ({INSTANCE_ID})")
         log_evento(
             "USUARIO_SAIU",
             usuario=usuario_limpo,
