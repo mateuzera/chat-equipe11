@@ -41,6 +41,6 @@ class ClientPayload(BaseModel):
 # molde do que o servidor envia de volta para o cliente (navegador)
 class ServerEvent(BaseModel):
     evento: Literal[
-        "historico", "nova_mensagem", "usuario_entrou", "usuario_saiu", "erro"
+        "historico", "nova_mensagem", "usuario_entrou", "usuario_saiu", "lista_usuarios", "erro"
     ]
     dados: Any

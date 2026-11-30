@@ -1,0 +1,30 @@
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  chat-a:
+    build: .
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      INSTANCE_ID: Instancia-A
+    ports:
+      - "8001:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  chat-b:
+    build: .
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      INSTANCE_ID: Instancia-B
+    ports:
+      - "8002:8000"
+    depends_on:
+      redis:
+        condition: service_healthy

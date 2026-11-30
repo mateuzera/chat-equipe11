@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat - Equipe 11</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: white;
+      color: black;
+      max-width: 560px;
+      margin: 40px auto;
+      padding: 0 16px;
+      line-height: 1.5;
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: 12px;
+    }
+
+    input, select, button {
+      font: inherit;
+      font-size: 12px;
+      padding: 8px 10px;
+      border: 1px solid gray;
+      border-radius: 0px;
+    }
+
+    button {
+      background: black;
+      color: white;
+      border-color: black;
+      cursor: pointer;
+    }
+
+    #login {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 320px;
+    }
+
+    #erro-login {
+      color: red;
+      font-size: 12px;
+      margin: 0;
+    }
+
+    #chat {
+      display: none;
+    }
+
+    #status {
+      display: block;
+      font-size: 12px;
+      color: dimgray;
+      margin-bottom: 8px;
+    }
+
+    #mensagens {
+      border: 1px solid gray;
+      border-radius: 4px;
+      height: 360px;
+      overflow-y: auto;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: white;
+    }
+
+    .linha {
+      margin-bottom: 6px;
+    }
+
+    .origem {
+      color: gray;
+      font-size: 0.85em;
+    }
+
+    .sistema {
+      color: gray;
+      font-size: 12px;
+      margin: 8px 0;
+    }
+
+    .erro {
+      color: red;
+      font-size: 12px;
+    }
+
+    form {
+      display: flex;
+      gap: 8px;
+    }
+
+    form input {
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="login">
+    <h1>Entrar no Chat</h1>
+    <input id="usuario" placeholder="Nome de usuário (3-20 letras)" maxlength="20" />
+    <select id="porta">
+      <option value="8001">Instância A (8001)</option>
+      <option value="8002">Instância B (8002)</option>
+    </select>
+    <button onclick="conectar()">Entrar</button>
+    <p id="erro-login"></p>
+  </div>
+
+  <div id="chat">
+    <span id="status"></span>
+    <span id="online" class="sistema" style="display: block;"></span>
+    <div id="mensagens"></div>
+    <form onsubmit="enviar(event)">
+      <input id="texto" placeholder="Digite sua mensagem..." autocomplete="off" />
+      <button type="submit">Enviar</button>
+    </form>
+  </div>
+
+  <script>
+    let ws;
+    const onlineSet = new Set();
+    let conectadoComSucesso = false;
+    let timerReconexao = null;
+
+    function adicionarMensagem(usuario, instancia, texto) {
+      const box = document.getElementById("mensagens");
+      const linha = document.createElement("div");
+      linha.className = "linha";
+
+      const nome = document.createElement("strong");
+      nome.textContent = usuario;
+
+      const tag = document.createElement("span");
+      tag.className = "origem";
+      tag.textContent = ` (${instancia}): `;
+
+      const conteudo = document.createTextNode(texto);
+
+      linha.append(nome, tag, conteudo);
+      box.appendChild(linha);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function adicionarAviso(texto, classe = "sistema") {
+      const box = document.getElementById("mensagens");
+      const linha = document.createElement("div");
+      linha.className = classe;
+      linha.textContent = texto;
+      box.appendChild(linha);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function conectar() {
+      const usuario = document.getElementById("usuario").value.trim();
+      const porta = document.getElementById("porta").value;
+      if (!usuario) return;
+
+      clearTimeout(timerReconexao);
+      document.getElementById("erro-login").textContent = "";
+      ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${usuario}`);
+
+      ws.onopen = () => {
+        const eraReconexao = conectadoComSucesso;
+        conectadoComSucesso = true;
+        
+        document.getElementById("status").textContent = `Usuario ${usuario} na porta ${porta}`;
+        
+        definirEstadoEnvio(true);
+        
+        if (eraReconexao) {
+          adicionarAviso("Reconectado ao servidor.");
+        }
+
+      };
+
+      ws.onmessage = (event) => {
+        const pacote = JSON.parse(event.data);
+        const dados = pacote.dados;
+
+        if (pacote.evento === "historico") {
+          document.getElementById("login").style.display = "none";
+          document.getElementById("chat").style.display = "block";
+          document.getElementById("mensagens").innerHTML = ""; //sem isso tava dando um problema de duplicar
+          dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
+        } 
+        else if (pacote.evento === "lista_usuarios") {
+          onlineSet.clear();
+          dados.forEach(u => onlineSet.add(u));
+          atualizarOnline();
+        }
+        else if (pacote.evento === "nova_mensagem") {
+          adicionarMensagem(dados.usuario, dados.instancia_origem, dados.texto);
+        } 
+        else if (pacote.evento === "usuario_entrou") {
+          adicionarAviso(`${dados.usuario} entrou (${dados.instancia})`);
+          onlineSet.add(`${dados.usuario} (${dados.instancia})`); 
+          atualizarOnline();
+        } 
+        else if (pacote.evento === "usuario_saiu") {
+          adicionarAviso(`${dados.usuario} saiu (${dados.instancia})`);
+          onlineSet.delete(`${dados.usuario} (${dados.instancia})`);
+          atualizarOnline();
+        } 
+        else if (pacote.evento === "erro") {
+          conectadoComSucesso = false;
+          document.getElementById("erro-login").textContent = dados.mensagem;
+          adicionarAviso(dados.mensagem, "erro");
+        }
+      };
+
+      ws.onclose = () => {
+        definirEstadoEnvio(false);
+
+        if (conectadoComSucesso) {
+          document.getElementById("status").textContent = "Conexão perdida. Reconectando em 3s...";
+          timerReconexao = setTimeout(conectar, 3000);
+        } else if (!document.getElementById("erro-login").textContent) {
+          document.getElementById("erro-login").textContent = `Não foi possível conectar na porta ${porta}. Verifique se a instância está rodando.`;
+        }
+      };
+    }
+
+    function enviar(e) {
+      e.preventDefault();
+      const input = document.getElementById("texto");
+      if (!input.value.trim()) return;
+      ws.send(JSON.stringify({ evento: "enviar_mensagem", texto: input.value }));
+      input.value = "";
+    }
+
+    function atualizarOnline() {
+      const lista = Array.from(onlineSet).sort().join(", ");
+      document.getElementById("online").textContent = `Online (${onlineSet.size}): ${lista}`;
+    }
+
+    function definirEstadoEnvio(ativo) {
+      document.getElementById("texto").disabled = !ativo;
+      document.querySelector("form button").disabled = !ativo;
+    }
+
+  </script>
+</body>
+</html>
