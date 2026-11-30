@@ -18,6 +18,7 @@ Projeto da disciplina de Sistemas Distribuídos e Redes de Computadores.
 - Validação de nomes de usuário (3 a 20 caracteres: letras, números, `_` e `-`) e mensagens (1 a 500 caracteres).
 - Reconexão automática na interface web e rota de verificação de saúde em `/health`.
 - Logs operacionais identificados por instância.
+- Tratamento visual de erros.
 
 ## Arquitetura
 
@@ -72,6 +73,21 @@ Encerre os serviços com:
 
 ```bash
 docker compose down
+```
+
+## Testando o Chat na Prática (Interface Web)
+
+Com o Docker rodando, abra janelas no seu navegador para simular usuários em servidores diferentes.
+
+Acesse `http://localhost:8001/` ou `http://localhost:8002/`, escolha seu nome de usuário e a instância para testar.
+
+Essa interface cumpre com as features previamente descritas na seção [Funcionalidades](#funcionalidades).
+
+Para testar a feature de reconexão automática, utilize os comandos abaixo no terminal para parar o servidor enquanto um usuário já está conectado, e posteriormente retomar seu funcionamento.
+
+```bash
+docker compose stop chat-a
+docker compose start chat-a
 ```
 
 ## Protocolo WebSocket
