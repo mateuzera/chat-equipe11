@@ -16,9 +16,9 @@ from app.schemas import ChatMessage, ClientPayload, ServerEvent, USERNAME_REGEX
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 PUBSUB_CHANNEL = "chat:global"
 HISTORY_KEY = "chat:historico"
-ONLINE_KEY = "chat:online" 
+ONLINE_KEY = "chat:online"
 MAX_HISTORY_SIZE = 50
-INSTANCE_ID = os.getenv("INSTANCE_ID", "Instancia-A")
+INSTANCE_ID = os.getenv("INSTANCE_ID", "Instancia-A").strip()
 
 # Configuração de logs estruturados no console
 logging.basicConfig(
@@ -48,19 +48,47 @@ class ConnectionManager:
         self.active_connections.pop(websocket, None)
 
     async def broadcast_local(self, message_json: str) -> int:
-        """Envia o evento para todos os clientes conectados NESTA instância."""
+        """Envia o evento de forma concorrente para todos os clientes conectados NESTA instância."""
+        conexoes = list(self.active_connections.keys())
+        if not conexoes:
+            return 0
+
+        resultados = await asyncio.gather(
+            *(conn.send_text(message_json) for conn in conexoes),
+            return_exceptions=True,
+        )
+
         enviados = 0
-        for connection in list(self.active_connections.keys()):
-            try:
-                await connection.send_text(message_json)
+        for conn, res in zip(conexoes, resultados):
+            if isinstance(res, Exception):
+                self.disconnect(conn)
+            else:
                 enviados += 1
-            except Exception:
-                self.disconnect(connection)
         return enviados
 
 
 manager = ConnectionManager()
 redis_client: redis.Redis = None
+
+
+async def limpar_usuarios_instancia():
+    """Remove usuários desta instância presos no Redis (ex.: após stop/restart do container)."""
+    membros = await redis_client.smembers(ONLINE_KEY)
+    sufixo = f" ({INSTANCE_ID})"
+    for membro in membros:
+        if membro.endswith(sufixo):
+            removido = await redis_client.srem(ONLINE_KEY, membro)
+            if removido:
+                nome = membro[:-len(sufixo)]
+                evento_saiu = ServerEvent(
+                    evento="usuario_saiu",
+                    dados={
+                        "usuario": nome,
+                        "instancia": INSTANCE_ID,
+                        "timestamp_iso": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+                await redis_client.publish(PUBSUB_CHANNEL, evento_saiu.model_dump_json())
 
 
 async def redis_listener():
@@ -69,21 +97,26 @@ async def redis_listener():
     await pubsub.subscribe(PUBSUB_CHANNEL)
     log_evento("PUBSUB_INSCRITO", canal=PUBSUB_CHANNEL)
 
-    async for message in pubsub.listen():
-        if message["type"] == "message":
-            data_str = message["data"]
-            try:
-                tipo_evento = json.loads(data_str).get("evento", "desconhecido")
-            except json.JSONDecodeError:
-                tipo_evento = "invalido"
+    try:
+        async for message in pubsub.listen():
+            if message["type"] == "message":
+                data_str = message["data"]
+                try:
+                    tipo_evento = json.loads(data_str).get("evento", "desconhecido")
+                except json.JSONDecodeError:
+                    tipo_evento = "invalido"
 
-            entregues = await manager.broadcast_local(data_str)
-            log_evento(
-                "PUBSUB_RECEBIDO_E_BROADCAST",
-                canal=PUBSUB_CHANNEL,
-                tipo=tipo_evento,
-                clientes_locais_notificados=entregues,
-            )
+                entregues = await manager.broadcast_local(data_str)
+                log_evento(
+                    "PUBSUB_RECEBIDO_E_BROADCAST",
+                    canal=PUBSUB_CHANNEL,
+                    tipo=tipo_evento,
+                    clientes_locais_notificados=entregues,
+                )
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await pubsub.aclose()
 
 
 @asynccontextmanager
@@ -91,12 +124,15 @@ async def lifespan(app: FastAPI):
     global redis_client
     redis_client = redis.from_url(REDIS_URL, decode_responses=True)
     await redis_client.ping()
+    await limpar_usuarios_instancia()
     log_evento("SERVIDOR_INICIADO", redis_url=REDIS_URL, historico_n=MAX_HISTORY_SIZE)
 
     listener_task = asyncio.create_task(redis_listener())
     yield
 
     listener_task.cancel()
+    await listener_task
+    await limpar_usuarios_instancia()
     await redis_client.aclose()
     log_evento("SERVIDOR_ENCERRADO")
 
@@ -208,7 +244,7 @@ async def websocket_endpoint(
                     canal=PUBSUB_CHANNEL,
                 )
 
-            except (json.JSONDecodeError, ValidationError) as e:
+            except (json.JSONDecodeError, ValidationError):
                 log_evento("ERRO_VALIDACAO", usuario=usuario_limpo, motivo="payload_invalido")
                 erro_validacao = ServerEvent(
                     evento="erro",
@@ -217,22 +253,25 @@ async def websocket_endpoint(
                 await websocket.send_text(erro_validacao.model_dump_json())
 
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)
-        await redis_client.srem(ONLINE_KEY, f"{usuario_limpo} ({INSTANCE_ID})")
+        removido = await redis_client.srem(ONLINE_KEY, identificador_online)
         log_evento(
             "USUARIO_SAIU",
             usuario=usuario_limpo,
             clientes_locais=len(manager.active_connections),
         )
-        evento_saiu = ServerEvent(
-            evento="usuario_saiu",
-            dados={
-                "usuario": usuario_limpo,
-                "instancia": INSTANCE_ID,
-                "timestamp_iso": datetime.now(timezone.utc).isoformat(),
-            },
-        )
-        await redis_client.publish(PUBSUB_CHANNEL, evento_saiu.model_dump_json())
+        if removido:
+            evento_saiu = ServerEvent(
+                evento="usuario_saiu",
+                dados={
+                    "usuario": usuario_limpo,
+                    "instancia": INSTANCE_ID,
+                    "timestamp_iso": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            await redis_client.publish(PUBSUB_CHANNEL, evento_saiu.model_dump_json())
 
 
 @app.get("/")
