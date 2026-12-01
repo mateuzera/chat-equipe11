@@ -133,15 +133,24 @@
     let mostrarAvisoReconexao = false;
     let timerReconexao = null;
 
-    // Seleciona automaticamente 8001 ou 8002 conforme a porta aberta no navegador
     if (window.location.port === "8001" || window.location.port === "8002") {
       document.getElementById("porta").value = window.location.port;
     }
 
-    function adicionarMensagem(usuario, instancia, texto) {
+    function formatarHora(timestampIso) {
+      if (!timestampIso) return "";
+      const d = new Date(timestampIso);
+      return isNaN(d) ? "" : `[${d.toLocaleTimeString("pt-BR")}] `;
+    }
+
+    function adicionarMensagem(usuario, instancia, texto, timestampIso) {
       const box = document.getElementById("mensagens");
       const linha = document.createElement("div");
       linha.className = "linha";
+
+      const hora = document.createElement("span");
+      hora.className = "origem";
+      hora.textContent = formatarHora(timestampIso);
 
       const nome = document.createElement("strong");
       nome.textContent = usuario;
@@ -152,7 +161,7 @@
 
       const conteudo = document.createTextNode(texto);
 
-      linha.append(nome, tag, conteudo);
+      linha.append(hora, nome, tag, conteudo);
       box.appendChild(linha);
       box.scrollTop = box.scrollHeight;
     }
@@ -173,7 +182,9 @@
 
       clearTimeout(timerReconexao);
       document.getElementById("erro-login").textContent = "";
-      ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${encodeURIComponent(usuario)}`);
+
+      const host = window.location.hostname || "localhost";
+      ws = new WebSocket(`ws://${host}:${porta}/ws?usuario=${encodeURIComponent(usuario)}`);
 
       ws.onopen = () => {
         if (conectadoComSucesso) {
@@ -192,7 +203,7 @@
           document.getElementById("login").style.display = "none";
           document.getElementById("chat").style.display = "block";
           document.getElementById("mensagens").innerHTML = "";
-          dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
+          dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto, m.timestamp_iso));
           if (mostrarAvisoReconexao) {
             adicionarAviso("Reconectado ao servidor.");
             mostrarAvisoReconexao = false;
@@ -204,15 +215,15 @@
           atualizarOnline();
         }
         else if (pacote.evento === "nova_mensagem") {
-          adicionarMensagem(dados.usuario, dados.instancia_origem, dados.texto);
+          adicionarMensagem(dados.usuario, dados.instancia_origem, dados.texto, dados.timestamp_iso);
         }
         else if (pacote.evento === "usuario_entrou") {
-          adicionarAviso(`${dados.usuario} entrou (${dados.instancia})`);
+          adicionarAviso(`${formatarHora(dados.timestamp_iso)}${dados.usuario} entrou (${dados.instancia})`);
           onlineSet.add(`${dados.usuario} (${dados.instancia})`);
           atualizarOnline();
         }
         else if (pacote.evento === "usuario_saiu") {
-          adicionarAviso(`${dados.usuario} saiu (${dados.instancia})`);
+          adicionarAviso(`${formatarHora(dados.timestamp_iso)}${dados.usuario} saiu (${dados.instancia})`);
           onlineSet.delete(`${dados.usuario} (${dados.instancia})`);
           atualizarOnline();
         }
