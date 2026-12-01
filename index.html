@@ -130,7 +130,13 @@
     let ws;
     const onlineSet = new Set();
     let conectadoComSucesso = false;
+    let mostrarAvisoReconexao = false;
     let timerReconexao = null;
+
+    // Seleciona automaticamente 8001 ou 8002 conforme a porta aberta no navegador
+    if (window.location.port === "8001" || window.location.port === "8002") {
+      document.getElementById("porta").value = window.location.port;
+    }
 
     function adicionarMensagem(usuario, instancia, texto) {
       const box = document.getElementById("mensagens");
@@ -167,20 +173,14 @@
 
       clearTimeout(timerReconexao);
       document.getElementById("erro-login").textContent = "";
-      ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${usuario}`);
+      ws = new WebSocket(`ws://localhost:${porta}/ws?usuario=${encodeURIComponent(usuario)}`);
 
       ws.onopen = () => {
-        const eraReconexao = conectadoComSucesso;
-        conectadoComSucesso = true;
-        
-        document.getElementById("status").textContent = `Usuario ${usuario} na porta ${porta}`;
-        
-        definirEstadoEnvio(true);
-        
-        if (eraReconexao) {
-          adicionarAviso("Reconectado ao servidor.");
+        if (conectadoComSucesso) {
+          mostrarAvisoReconexao = true;
         }
-
+        document.getElementById("status").textContent = `Usuário ${usuario} na porta ${porta}`;
+        definirEstadoEnvio(true);
       };
 
       ws.onmessage = (event) => {
@@ -188,11 +188,16 @@
         const dados = pacote.dados;
 
         if (pacote.evento === "historico") {
+          conectadoComSucesso = true;
           document.getElementById("login").style.display = "none";
           document.getElementById("chat").style.display = "block";
-          document.getElementById("mensagens").innerHTML = ""; //sem isso tava dando um problema de duplicar
+          document.getElementById("mensagens").innerHTML = "";
           dados.forEach(m => adicionarMensagem(m.usuario, m.instancia_origem, m.texto));
-        } 
+          if (mostrarAvisoReconexao) {
+            adicionarAviso("Reconectado ao servidor.");
+            mostrarAvisoReconexao = false;
+          }
+        }
         else if (pacote.evento === "lista_usuarios") {
           onlineSet.clear();
           dados.forEach(u => onlineSet.add(u));
@@ -200,28 +205,30 @@
         }
         else if (pacote.evento === "nova_mensagem") {
           adicionarMensagem(dados.usuario, dados.instancia_origem, dados.texto);
-        } 
+        }
         else if (pacote.evento === "usuario_entrou") {
           adicionarAviso(`${dados.usuario} entrou (${dados.instancia})`);
-          onlineSet.add(`${dados.usuario} (${dados.instancia})`); 
+          onlineSet.add(`${dados.usuario} (${dados.instancia})`);
           atualizarOnline();
-        } 
+        }
         else if (pacote.evento === "usuario_saiu") {
           adicionarAviso(`${dados.usuario} saiu (${dados.instancia})`);
           onlineSet.delete(`${dados.usuario} (${dados.instancia})`);
           atualizarOnline();
-        } 
+        }
         else if (pacote.evento === "erro") {
-          conectadoComSucesso = false;
-          document.getElementById("erro-login").textContent = dados.mensagem;
-          adicionarAviso(dados.mensagem, "erro");
+          if (!conectadoComSucesso) {
+            document.getElementById("erro-login").textContent = dados.mensagem;
+          } else {
+            adicionarAviso(dados.mensagem, "erro");
+          }
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         definirEstadoEnvio(false);
 
-        if (conectadoComSucesso) {
+        if (conectadoComSucesso && event.code !== 1008) {
           document.getElementById("status").textContent = "Conexão perdida. Reconectando em 3s...";
           timerReconexao = setTimeout(conectar, 3000);
         } else if (!document.getElementById("erro-login").textContent) {
@@ -247,7 +254,6 @@
       document.getElementById("texto").disabled = !ativo;
       document.querySelector("form button").disabled = !ativo;
     }
-
   </script>
 </body>
 </html>
