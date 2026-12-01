@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import socket
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ PUBSUB_CHANNEL = "chat:global"
 HISTORY_KEY = "chat:historico"
 ONLINE_KEY = "chat:online"
 MAX_HISTORY_SIZE = 50
-INSTANCE_ID = os.getenv("INSTANCE_ID", "Instancia-A").strip()
+INSTANCE_ID = os.getenv("INSTANCE_ID") or f"Instancia-{socket.gethostname()[:6]}"
 
 # Configuração de logs estruturados no console
 logging.basicConfig(
